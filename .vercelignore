@@ -1,0 +1,6 @@
+tests/
+LEIA-ME.md
+Iniciar.bat
+.env*
+.vercel
+.gitignore
