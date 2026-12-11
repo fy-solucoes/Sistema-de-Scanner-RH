@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://cdn.sheetjs.com 'wasm-unsafe-eval'; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net https://cdn.sheetjs.com data: blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'">
+<title>FY · Leitor de Documentos RH</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%23f26a1b%27/%3E%3Ctext x=%2716%27 y=%2722%27 font-family=%27Arial%27 font-weight=%27900%27 font-size=%2715%27 fill=%27%23fff%27 text-anchor=%27middle%27%3EFY%3C/text%3E%3C/svg%3E">
+<style>
+  :root {
+    --laranja: #f26a1b; --laranja-escuro: #c2410c; --laranja-hover: #9a3412; --laranja-claro: #fff1e8; --laranja-borda: #fbc9a8;
+    --preto: #141414; --preto-2: #262626; --cinza: #6b6b6b; --cinza-claro: #ededed; --branco: #ffffff;
+    --fundo: #f7f7f7; --erro: #b3261e; --raio: 10px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font: 15px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--preto); background: var(--fundo); }
+  button { font: inherit; cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--laranja); outline-offset: 2px; }
+
+  /* ---------- topo ---------- */
+  header { background: var(--preto); color: var(--branco); }
+  .topo { max-width: 1180px; margin: 0 auto; padding: 16px 24px; display: flex; align-items: center; gap: 14px; }
+  .logo { width: 40px; height: 40px; border-radius: 8px; background: var(--laranja); color: var(--branco); display: grid;
+          place-items: center; flex: none; font-weight: 900; font-size: 17px; letter-spacing: -.5px; }
+  .topo h1 { font-size: 18px; margin: 0; font-weight: 600; letter-spacing: .2px; }
+  .topo h1 small { display: block; font-size: 12.5px; font-weight: 400; color: #bdbdbd; }
+  .versao { margin-left: auto; background: transparent; color: #bdbdbd; border: 1px solid #3a3a3a; flex: none;
+            border-radius: 20px; padding: 2px 9px; font-size: 11.5px; line-height: 1.5; white-space: nowrap; }
+  .versao:hover { border-color: var(--laranja); color: var(--laranja); }
+  .sair { display: flex; align-items: center; gap: 10px; margin: 0; color: #bdbdbd; font-size: 13px; flex: none; }
+  .sair button { background: transparent; color: var(--branco); border: 1px solid #5a5a5a; border-radius: 6px; padding: 4px 12px; font-size: 13px; }
+  .sair button:hover { border-color: var(--laranja); color: var(--laranja); }
+
+  /* ---------- passos ---------- */
+  .passos { background: var(--preto-2); }
+  .passos ol { max-width: 1180px; margin: 0 auto; padding: 0 24px; list-style: none; display: flex; }
+  .passos li { flex: 1; display: flex; align-items: center; gap: 10px; padding: 12px 0; color: #9a9a9a; font-size: 14px;
+               border-bottom: 3px solid transparent; }
+  .passos li b { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #5a5a5a; display: grid; place-items: center;
+                 font-size: 13px; flex: none; }
+  .passos li.ativo { color: var(--branco); border-bottom-color: var(--laranja); }
+  .passos li.ativo b { background: var(--laranja-escuro); border-color: var(--laranja-escuro); color: var(--branco); }
+  .passos li.feito b { border-color: var(--laranja); color: var(--laranja); }
+
+  main { max-width: 1180px; margin: 0 auto; padding: 24px; }
+  .grade { display: grid; grid-template-columns: 1.15fr 1fr; gap: 20px; margin-bottom: 20px; }
+  .cartao { background: var(--branco); border: 1px solid var(--cinza-claro); border-radius: var(--raio); padding: 22px; }
+  .cartao h2 { margin: 0 0 4px; font-size: 17px; display: flex; align-items: center; gap: 10px; }
+  .num { width: 24px; height: 24px; border-radius: 50%; background: var(--preto); color: var(--branco); font-size: 13px;
+         display: inline-grid; place-items: center; flex: none; }
+  .ajuda { color: var(--cinza); font-size: 13.5px; margin: 0 0 16px; }
+
+  /* ---------- área de soltar ---------- */
+  #zona { border: 2px dashed var(--laranja-borda); background: var(--laranja-claro); border-radius: var(--raio);
+          padding: 34px 20px; text-align: center; transition: background .15s, border-color .15s, transform .15s; }
+  #zona.ativa { border-color: var(--laranja); background: #ffe2cf; transform: scale(1.01); }
+  #zona svg { color: var(--laranja); }
+  #zona p { margin: 8px 0 0; }
+  #zona .grande { font-size: 17px; font-weight: 600; }
+  .botao { border: 0; border-radius: 8px; padding: 11px 20px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
+  .botao.laranja { background: var(--laranja-escuro); color: var(--branco); }
+  .botao.laranja:hover { background: var(--laranja-hover); }
+  .botao.preto { background: var(--preto); color: var(--branco); }
+  .botao.preto:hover { background: #000; }
+  .botao:disabled { background: var(--cinza-claro); color: #555555; cursor: not-allowed; }
+  .botao.largo { width: 100%; justify-content: center; padding: 14px; font-size: 16px; }
+
+  /* ---------- fila ---------- */
+  #fila { list-style: none; padding: 0; margin: 0 0 16px; max-height: 230px; overflow: auto; }
+  #fila li { display: flex; align-items: center; gap: 10px; padding: 9px 4px; border-bottom: 1px solid var(--cinza-claro); font-size: 14px; }
+  #fila li:last-child { border-bottom: 0; }
+  #fila .nome { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #fila .kb { color: var(--cinza); font-size: 12.5px; }
+  .x { border: 0; background: none; color: var(--cinza); font-size: 18px; line-height: 1; padding: 2px 6px; border-radius: 6px; }
+  .x:hover { background: var(--cinza-claro); color: var(--preto); }
+  .x:disabled { opacity: .35; cursor: not-allowed; }
+  .vazio { color: var(--cinza); text-align: center; padding: 22px 10px; font-size: 14px; }
+  .contador { margin-left: auto; background: var(--laranja-escuro); color: var(--branco); border-radius: 20px; font-size: 12.5px;
+              padding: 1px 10px; font-weight: 600; }
+  .contador.zero { background: var(--cinza-claro); color: var(--cinza); }
+
+  /* ---------- aviso ---------- */
+  #aviso { display: none; border-radius: var(--raio); padding: 14px 18px; margin-bottom: 20px; font-size: 14.5px;
+           border: 1px solid var(--laranja-borda); background: var(--laranja-claro); }
+  #aviso.erro { border-color: #f1b5b0; background: #fdeceb; }
+  #aviso.erro b { color: var(--erro); }
+  #aviso b { display: block; margin-bottom: 2px; }
+
+  /* ---------- carregando ---------- */
+  .girando { width: 18px; height: 18px; border: 3px solid rgba(255,255,255,.35); border-top-color: var(--branco);
+             border-radius: 50%; animation: gira .8s linear infinite; }
+  @keyframes gira { to { transform: rotate(360deg); } }
+
+  /* ---------- resultados ---------- */
+  .barra-filtro { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { border: 1px solid var(--cinza-claro); background: var(--branco); border-radius: 20px; padding: 6px 14px; font-size: 13.5px; }
+  .chip:hover { border-color: var(--laranja); }
+  .chip.ativo { background: var(--preto); border-color: var(--preto); color: var(--branco); }
+  .chip span { color: var(--laranja-escuro); font-weight: 600; margin-left: 4px; }
+  .chip.ativo span { color: var(--laranja); }
+  #busca { margin-left: auto; min-width: 240px; padding: 8px 12px; border: 1px solid var(--cinza-claro); border-radius: 8px; font: inherit; }
+  #busca:focus { border-color: var(--laranja); outline: none; }
+  .tabela-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--cinza);
+       padding: 10px 12px; border-bottom: 2px solid var(--preto); white-space: nowrap; }
+  td { padding: 11px 12px; border-bottom: 1px solid var(--cinza-claro); vertical-align: middle; }
+  tr.novo td { background: var(--laranja-claro); }
+  tbody tr:hover td { background: #fafafa; }
+  .tipo { display: inline-block; padding: 3px 10px; border-radius: 6px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+  .t-advertencia { background: var(--laranja-escuro); color: var(--branco); }
+  .t-suspensao { background: var(--preto); color: var(--branco); }
+  .t-feedback { background: var(--branco); color: var(--laranja-escuro); border: 1.5px solid var(--laranja); }
+  .t-atestado { background: var(--branco); color: var(--preto); border: 1.5px solid var(--preto); }
+  .t-vazio { background: var(--cinza-claro); color: var(--cinza); }
+  .faltando { color: #6b6b6b; font-style: italic; }
+  .conf { display: inline-flex; gap: 3px; vertical-align: middle; }
+  .conf i { width: 8px; height: 8px; border-radius: 50%; background: var(--cinza-claro); }
+  .conf i.on { background: var(--laranja); }
+  .conf-txt { font-size: 12.5px; color: var(--cinza); margin-left: 6px; }
+  .link { color: var(--preto); font-weight: 600; text-decoration: none; border-bottom: 2px solid var(--laranja); }
+  .link:hover { color: var(--laranja-escuro); }
+  .legenda { margin-top: 14px; font-size: 12.5px; color: var(--cinza); display: flex; gap: 18px; flex-wrap: wrap; }
+
+  /* ---------- versões ---------- */
+  dialog { border: 0; border-radius: var(--raio); padding: 0; max-width: 560px; width: 92%; }
+  dialog::backdrop { background: rgba(0,0,0,.55); }
+  .dlg-topo { background: var(--preto); color: var(--branco); padding: 16px 22px; display: flex; align-items: center; }
+  .dlg-topo h3 { margin: 0; font-size: 16px; }
+  .dlg-topo .x { margin-left: auto; color: #bdbdbd; }
+  .dlg-corpo { padding: 8px 22px 20px; }
+  .v { padding: 12px 0; border-bottom: 1px solid var(--cinza-claro); }
+  .v:last-child { border-bottom: 0; }
+  .v b { color: var(--laranja-escuro); }
+  .v small { color: var(--cinza); margin-left: 8px; }
+  .v p { margin: 4px 0 0; font-size: 14px; }
+  .atual { background: var(--laranja-escuro); color: var(--branco); font-size: 11px; padding: 1px 8px; border-radius: 10px; margin-left: 8px; }
+
+  @media (max-width: 560px) { .passos li span { display: none; } }
+  @media (max-width: 860px) {
+    .grade { grid-template-columns: 1fr; }
+    #busca { margin-left: 0; width: 100%; }
+  }
+
+  /* ---------- web: login, exportar, progresso ---------- */
+  [hidden] { display: none !important; }
+  .tela-login { min-height: calc(100vh - 72px); display: grid; place-items: center; padding: 24px; }
+  .cartao-login { width: 100%; max-width: 380px; }
+  .cartao-login label { display: block; font-size: 13.5px; font-weight: 600; margin: 14px 0 6px; }
+  .campo { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid #c9c9c9; border-radius: 8px; }
+  .campo:focus { border-color: var(--laranja); outline: none; box-shadow: 0 0 0 3px var(--laranja-claro); }
+  .erro-login { margin: 12px 0 0; padding: 10px 12px; border: 1px solid #e8b4b0; background: #fdf1f0; color: var(--erro);
+                border-radius: 8px; font-size: 14px; }
+  .tabela-wrap { position: relative; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .sair { background: transparent; color: var(--branco); border: 1px solid #5a5a5a; border-radius: 6px; padding: 4px 12px;
+          font-size: 13px; flex: none; }
+  .sair:hover { border-color: var(--laranja); color: var(--laranja); }
+  .link-simples { display: block; margin: 14px auto 0; border: 0; background: none; color: var(--cinza); font-size: 13.5px; text-decoration: underline; }
+  .link-simples:hover { color: var(--laranja-escuro); }
+  .modo-teste { background: #fff7d6; border-bottom: 1px solid #ecd27a; color: #5c4a00; font-size: 13.5px; text-align: center; padding: 8px 16px; }
+  #fila .estado { font-size: 12.5px; color: var(--cinza); white-space: nowrap; }
+  #fila .estado.ok { color: #1f7a36; }
+  #fila .estado.falhou { color: var(--erro); }
+  .progresso { height: 6px; background: var(--cinza-claro); border-radius: 4px; overflow: hidden; margin: -6px 0 14px; }
+  .progresso div { height: 100%; width: 0; background: var(--laranja); transition: width .3s; }
+  .titulo-res { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .exportar { margin-left: auto; position: relative; }
+  .menu { position: absolute; right: 0; top: calc(100% + 6px); background: var(--branco); border: 1px solid var(--cinza-claro);
+          border-radius: var(--raio); box-shadow: 0 8px 24px rgba(0,0,0,.12); min-width: 260px; z-index: 5; padding: 6px; }
+  .menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 10px 12px; border-radius: 8px; }
+  .menu button:hover { background: var(--laranja-claro); }
+  .menu small { display: block; color: var(--cinza); font-size: 12.5px; }
+  .apagar { border: 0; background: none; color: var(--cinza); padding: 4px 8px; border-radius: 6px; font-size: 13px; }
+  .apagar:hover { background: #fdeceb; color: var(--erro); }
+</style>
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+
+<header>
+  <div class="topo">
+    <div class="logo" aria-label="FY Soluções">FY</div>
+    <h1>Leitor de Documentos RH
+      <small>FY Soluções · Advertência · Suspensão · Feedback/Avaliação · Atestado</small></h1>
+    <button class="versao" id="abrir-versoes" type="button" title="Versão do sistema. Clique para ver o que mudou">v</button>
+    <button class="sair" id="sair" type="button" hidden>Sair</button>
+  </div>
+  <nav class="passos" aria-label="Etapas" id="passos" hidden>
+    <ol>
+      <li id="p1"><b>1</b><span>Adicione os PDFs</span></li>
+      <li id="p2"><b>2</b><span>Clique em Ler documentos</span></li>
+      <li id="p3"><b>3</b><span>Consulte e exporte a biblioteca</span></li>
+    </ol>
+  </nav>
+</header>
+
+<!-- login -->
+<div class="tela-login" id="tela-login" hidden>
+  <form class="cartao cartao-login" id="form-login">
+    <h2 id="titulo-login">Entrar</h2>
+    <p class="ajuda" id="ajuda-login">Acesso restrito ao RH. Digite a senha.</p>
+    <label for="senha">Senha</label>
+    <input class="campo" id="senha" type="password" autocomplete="current-password" required>
+    <div id="bloco-confirmar" hidden>
+      <label for="confirmar">Repita a senha</label>
+      <input class="campo" id="confirmar" type="password" autocomplete="new-password">
+    </div>
+    <div class="erro-login" id="erro-login" role="alert" hidden></div>
+    <button class="botao laranja largo" id="entrar" type="submit" style="margin-top:20px">Entrar</button>
+    <button class="link-simples" id="esqueci" type="button">Esqueci a senha</button>
+  </form>
+</div>
+
+<main id="sistema" hidden>
+  <div id="aviso" role="status" aria-live="polite"></div>
+
+  <div class="grade">
+    <section class="cartao">
+      <h2><span class="num">1</span> Adicionar PDFs</h2>
+      <p class="ajuda">Arraste os arquivos para cá ou use o botão. Pode mandar vários de uma vez, inclusive escaneados.
+        Os PDFs são lidos aqui no navegador: o arquivo não é enviado para lugar nenhum.</p>
+      <div id="zona">
+        <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+        <p class="grande">Arraste os PDFs aqui</p>
+        <p class="ajuda" style="margin:2px 0 14px">ou</p>
+        <button class="botao preto" id="importar" type="button">Importar PDFs do computador</button>
+        <input id="arquivos" type="file" accept="application/pdf,.pdf" multiple hidden>
+      </div>
+    </section>
+
+    <section class="cartao">
+      <h2><span class="num">2</span> Aguardando leitura <span class="contador zero" id="contador">0</span></h2>
+      <p class="ajuda">Confira a lista e clique em <b>Ler documentos</b>. Escaneados levam alguns segundos por página.
+        Na primeira leitura o navegador baixa o leitor de texto (uns 15 MB), só uma vez.</p>
+      <ul id="fila"></ul>
+      <div class="progresso" id="progresso" hidden><div></div></div>
+      <button class="botao laranja largo" id="ler" type="button" disabled>Ler documentos</button>
+    </section>
+  </div>
+
+  <section class="cartao" id="resultados">
+    <div class="titulo-res">
+      <h2><span class="num">3</span> Biblioteca de documentos</h2>
+      <div class="exportar">
+        <button class="botao preto" id="exportar" type="button" aria-haspopup="true" aria-expanded="false">Exportar ▾</button>
+        <div class="menu" id="menu-exportar" role="menu" hidden>
+          <button type="button" role="menuitem" data-formato="xlsx">Excel (.xlsx)<small>Planilha pronta para abrir no Excel</small></button>
+          <button type="button" role="menuitem" data-formato="csv">CSV<small>Arquivo simples, abre em qualquer sistema</small></button>
+          <button type="button" role="menuitem" data-formato="sheets">Google Sheets<small>Copia a lista e abre uma planilha nova para colar</small></button>
+        </div>
+      </div>
+    </div>
+    <p class="ajuda">Tudo o que for lido fica salvo neste computador, criptografado com a senha. Cada computador tem a sua biblioteca:
+      para levar os dados a outro lugar, use <b>Exportar</b>. A exportação leva a lista como está na tela, com o filtro e a busca aplicados.</p>
+
+    <div class="barra-filtro"><div class="chips" id="filtros"></div>
+      <input id="busca" type="search" placeholder="Buscar colaborador, supervisor, arquivo…" aria-label="Buscar"></div>
+    <div class="tabela-wrap">
+      <table>
+        <thead><tr>
+          <th>Tipo</th><th>Data do doc.</th><th>Colaborador</th><th>Supervisor / Coordenador</th><th>Motivo</th>
+          <th>Confiança</th><th>Arquivo</th><th>Lido em</th><th><span class="sr">Ações</span></th>
+        </tr></thead>
+        <tbody id="linhas"></tbody>
+      </table>
+    </div>
+    <div class="legenda">
+      <span><span class="conf"><i class="on"></i><i class="on"></i><i class="on"></i></span> <b>Alta</b>: tipo bem claro no documento</span>
+      <span><span class="conf"><i class="on"></i><i class="on"></i><i></i></span> <b>Média</b>: confira o tipo</span>
+      <span><span class="conf"><i class="on"></i><i></i><i></i></span> <b>Baixa</b>: confira no PDF original</span>
+      <span><span class="faltando">não encontrado</span>: o campo não estava legível ou não existe no documento</span>
+    </div>
+  </section>
+</main>
+
+<dialog id="versoes">
+  <div class="dlg-topo"><h3>Histórico de versões</h3><button class="x" id="fechar-versoes" type="button" aria-label="Fechar">×</button></div>
+  <div class="dlg-corpo" id="lista-versoes"></div>
+</dialog>
+</body>
+</html>
