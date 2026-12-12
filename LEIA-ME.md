@@ -1,4 +1,4 @@
-# Leitor de Documentos RH (web) — versão 2.0
+# Leitor de Documentos RH (web) — versão 2.1
 
 Sistema que roda inteiro no navegador. Você arrasta os documentos (**PDF**, inclusive escaneado, ou **Word .docx**), ele identifica o **tipo** (feedback/avaliação, suspensão, advertência ou atestado), a **data**, o **colaborador** e o **supervisor/coordenador**, e guarda tudo numa biblioteca protegida por senha.
 Em advertências e suspensões também identifica o **motivo**.
@@ -31,6 +31,26 @@ O sistema procura palavras-chave **só dentro da seção MOTIVO** da carta:
 | Atraso | atraso, atrasado, horário de entrada |
 
 Se nenhuma aparecer, o motivo fica "não encontrado". Novas categorias são acrescentadas em `js/classificador.js` (lista `MOTIVOS`).
+
+## Leitura com IA (fotos ruins e letra de mão)
+
+O OCR do navegador não lê letra de mão e erra em foto amassada. Com **Ler com IA** ligado (passo 2), a imagem de
+cada página (até 4 por documento) vai para a IA Claude, da Anthropic, que devolve os campos. A chave da API fica só
+na Vercel, numa função do site (`api/ler.js`); o navegador nunca a vê. Se a IA falhar, o documento é lido pelo OCR.
+
+Atenção: com a IA ligada, a imagem do documento (inclusive atestados, com dados de saúde) sai do computador para a
+Anthropic. O sistema não guarda a imagem em lugar nenhum; o código CID nunca volta da IA, só se ele consta.
+
+### Configurar (uma vez, no painel da Vercel)
+
+1. Crie uma chave em https://console.anthropic.com (conta da empresa, com cobrança ativa) > **API Keys**.
+2. Na Vercel, abra o projeto > **Settings** > **Environment Variables** e crie:
+   - `ANTHROPIC_API_KEY` = a chave criada (marque como *Sensitive*);
+   - `CODIGO_ACESSO` = uma senha longa inventada por vocês (é o que o RH digita no sistema; impede que estranhos gastem os créditos).
+3. Publique de novo o site (as variáveis só valem num deploy novo).
+4. No sistema, passo 2, digite o mesmo `CODIGO_ACESSO` e clique em **Salvar**. Ele fica guardado neste computador, criptografado com a senha.
+
+Modelo usado: `claude-opus-5-5` (o mais preciso para leitura). Custo aproximado: alguns centavos de dólar por documento.
 
 ## Conferência de atestados
 
@@ -89,6 +109,8 @@ Depois abra http://localhost:5050. O sistema precisa de `https://` ou `localhost
 | `js/app.js` | Tela, leitura dos PDFs e OCR, exportação |
 | `js/docx.js` | Leitura dos documentos Word (.docx) |
 | `js/atestado.js` | Leitura e conferência dos atestados |
+| `api/ler.js` | Função da Vercel que manda as páginas para a IA |
+| `package.json` | Dependência da função (SDK da Anthropic); a Vercel instala sozinha |
 | `js/classificador.js` | Regras que acham o tipo, a data e os nomes |
 | `js/banco.js` | Biblioteca criptografada no navegador |
 | `js/config.js` | Versão e histórico de versões |

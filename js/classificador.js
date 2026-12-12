@@ -125,6 +125,8 @@ const PARADAS = new Set([
   "esteve", "estava", "esta", "foi", "sera", "seja", "que", "por", "pelo", "pela", "no", "na", "nos", "nas",
   "em", "sem", "ao", "aos", "nao", "ja", "tem", "teve", "compareceu", "faltou", "fica", "ficou", "devera",
   "portador", "portadora", "inscrito", "inscrita", "necessita", "necessitando", "conforme", "para", "com",
+  // Rótulos de formulário que o OCR gruda depois do nome ("NOME: FULANO DE TAL   Sexo: M", "Pront.: 123")
+  "sexo", "pront", "prontuario", "cpf", "rg", "idade", "nascimento", "cns", "matricula", "telefone", "endereco",
 ]);
 
 const ehMinuscula = (c) => c !== c.toUpperCase() && c === c.toLowerCase();

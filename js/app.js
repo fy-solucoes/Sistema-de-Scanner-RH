@@ -3,7 +3,7 @@ import { banco, MIN_SENHA } from "./banco.js";
 import { analisar, TIPOS } from "./classificador.js";
 import { CDN, VERSAO, VERSOES } from "./config.js";
 import { lerDocx } from "./docx.js";
-import { extrairAtestado, alertasDoConjunto, STATUS, LINK_CFM, LINK_CNES } from "./atestado.js";
+import { extrairAtestado, atestadoDaIA, alertasDoConjunto, STATUS, LINK_CFM, LINK_CNES } from "./atestado.js";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -127,6 +127,84 @@ async function ocrDaPagina(pagina, aoAndar) {
   return data.text;
 }
 
+// ------------------------------------------------------------- leitura pela IA (api/ler.js na Vercel)
+
+const IA_LADO_MAX = 1568;      // maior lado que a IA usa sem reduzir a imagem
+const IA_MAX_PAGINAS = 4;
+const IA_QUALIDADE_JPEG = 0.85;
+
+/** Páginas do PDF como JPEG em base64, no tamanho que a IA lê. */
+async function imagensDoPdf(arquivo) {
+  const lib = await carregarPdfjs();
+  const doc = await lib.getDocument({ data: new Uint8Array(await arquivo.arrayBuffer()) }).promise;
+  try {
+    const imagens = [];
+    for (let n = 1; n <= Math.min(doc.numPages, IA_MAX_PAGINAS); n++) {
+      const pagina = await doc.getPage(n);
+      const base = pagina.getViewport({ scale: 1 });
+      const viewport = pagina.getViewport({ scale: IA_LADO_MAX / Math.max(base.width, base.height) });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(viewport.width);
+      canvas.height = Math.round(viewport.height);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await pagina.render({ canvasContext: ctx, viewport }).promise;
+      imagens.push(canvas.toDataURL("image/jpeg", IA_QUALIDADE_JPEG).split(",")[1]);
+      canvas.width = canvas.height = 0;
+      pagina.cleanup();
+    }
+    return { imagens, paginas: doc.numPages };
+  } finally {
+    doc.destroy();
+  }
+}
+
+/** Manda o documento para a IA e devolve o registro pronto para a biblioteca. */
+async function lerComIa(item, codigo) {
+  let corpo, paginas;
+  if (item.formato === "docx") {
+    const l = await lerDocx(item.arquivo);
+    corpo = { texto: l.texto };
+    paginas = l.paginas;
+  } else {
+    const p = await imagensDoPdf(item.arquivo);
+    corpo = { paginas: p.imagens };
+    paginas = p.paginas;
+  }
+  const resposta = await fetch("api/ler", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-codigo-acesso": codigo },
+    body: JSON.stringify(corpo),
+  });
+  const json = await resposta.json().catch(() => ({}));
+  if (!resposta.ok) throw Object.assign(new Error(json.erro || `IA indisponível (${resposta.status}).`), { ia: resposta.status });
+  const c = json.campos;
+  const tipo = c.tipo === "Não identificado" ? "" : c.tipo;
+  const atestado = tipo === "Atestado" ? atestadoDaIA(c.atestado, {
+    recebimento: hojeTexto(), legibilidade: c.legibilidade, observacoes: c.observacoes_leitura }) : null;
+  return {
+    arquivo: item.arquivo.name, tipo, confianca: c.confianca, data_documento: c.data_documento,
+    colaborador: c.colaborador || atestado?.paciente || "", supervisor_coordenador: c.supervisor_coordenador,
+    motivo: temMotivo(tipo) ? c.motivo : "", paginas, metodo: "ia",
+    ...(atestado ? { atestado } : {}),
+  };
+}
+
+/** Leitura neste computador (texto do PDF/Word ou OCR) + regras. */
+async function lerLocal(item) {
+  const leitura = item.formato === "docx" ? await lerDocx(item.arquivo)
+    : await lerPdf(item.arquivo, (d) => { item.detalhe = d; desenharFila(); });
+  const r = analisar(leitura.texto);
+  const atestado = r.tipo === "Atestado" ? extrairAtestado(leitura.texto, { recebimento: hojeTexto() }) : null;
+  return {
+    arquivo: item.arquivo.name, tipo: r.tipo, confianca: r.confianca, data_documento: r.data,
+    colaborador: r.colaborador || atestado?.paciente || "", supervisor_coordenador: r.supervisor_coordenador, motivo: r.motivo,
+    paginas: leitura.paginas, metodo: leitura.metodo,
+    ...(atestado ? { atestado } : {}),
+  };
+}
+
 /** Lê um PDF e devolve { texto, paginas, metodo }. */
 async function lerPdf(arquivo, aoAndar) {
   const lib = await carregarPdfjs();
@@ -168,6 +246,9 @@ async function ler() {
   barra.hidden = false;
   let ok = 0;
   const erros = [];
+  const avisosIa = new Set();
+  const codigoIa = banco.lerConfig().codigoIa || "";
+  const usarIa = $("#usar-ia").checked && Boolean(codigoIa);
   desenharFila();
   for (const [i, item] of itens.entries()) {
     item.estado = "lendo";
@@ -175,16 +256,23 @@ async function ler() {
     barra.firstElementChild.style.width = `${(i / itens.length) * 100}%`;
     desenharFila();
     try {
-      const leitura = item.formato === "docx" ? await lerDocx(item.arquivo)
-        : await lerPdf(item.arquivo, (d) => { item.detalhe = d; desenharFila(); });
-      const r = analisar(leitura.texto);
-      const atestado = r.tipo === "Atestado" ? extrairAtestado(leitura.texto, { recebimento: hojeTexto() }) : null;
-      const salvo = await banco.inserir({
-        arquivo: item.arquivo.name, tipo: r.tipo, confianca: r.confianca, data_documento: r.data,
-        colaborador: r.colaborador || atestado?.paciente || "", supervisor_coordenador: r.supervisor_coordenador, motivo: r.motivo,
-        paginas: leitura.paginas, metodo: leitura.metodo,
-        ...(atestado ? { atestado } : {}),
-      });
+      let registro;
+      if (usarIa) {
+        item.detalhe = "lendo com IA…";
+        desenharFila();
+        try {
+          registro = await lerComIa(item, codigoIa);
+        } catch (e) {
+          if (!e.ia) throw e; // erro do arquivo (PDF corrompido etc.): não adianta tentar o OCR
+          avisosIa.add(e.message);
+          item.detalhe = "IA indisponível, lendo pelo OCR…";
+          desenharFila();
+          registro = await lerLocal(item);
+        }
+      } else {
+        registro = await lerLocal(item);
+      }
+      const salvo = await banco.inserir(registro);
       biblioteca.unshift(salvo);
       novos.add(salvo.id);
       item.estado = "ok";
@@ -211,7 +299,8 @@ async function ler() {
       " Para a conferência completa, use Exportar > Aba ATESTADOS.";
   }
   if (erros.length) txt += ` Não foi possível ler: ${erros.join("; ")}.`;
-  aviso(erros.length ? "Leitura concluída com avisos" : "Leitura concluída", txt, erros.length > 0);
+  if (avisosIa.size) txt += ` A IA falhou (${[...avisosIa].join("; ")}): esses documentos foram lidos pelo OCR deste computador.`;
+  aviso(erros.length || avisosIa.size ? "Leitura concluída com avisos" : "Leitura concluída", txt, erros.length > 0 || avisosIa.size > 0);
   if (ok) $("#resultados").scrollIntoView();
 }
 
@@ -458,8 +547,10 @@ async function mostrar(logado) {
   $("#sair").hidden = !logado;
   if (logado) {
     desenharFila();
+    prepararIa();
     await carregarBiblioteca();
   } else {
+    $("#codigo-ia").value = "";
     biblioteca = [];
     fila = [];
     novos = new Set();
@@ -469,6 +560,33 @@ async function mostrar(logado) {
     $("#busca").value = "";
     prepararLogin();
     $("#senha").focus();
+  }
+}
+
+// ------------------------------------------------------------- IA: liga/desliga e código de acesso
+
+function prepararIa() {
+  const cfg = banco.lerConfig();
+  $("#usar-ia").checked = cfg.usarIa !== false; // ligada por padrão
+  $("#ia-codigo").hidden = !$("#usar-ia").checked;
+  $("#codigo-ia").placeholder = cfg.codigoIa ? "código salvo (digite outro para trocar)" : "o mesmo CODIGO_ACESSO da Vercel";
+  $("#ia-ajuda").textContent = !$("#usar-ia").checked
+    ? "IA desligada: a leitura é feita só neste computador (OCR), que não lê letra de mão."
+    : cfg.codigoIa
+      ? "IA ligada. A imagem de cada página vai para a IA (Claude, da Anthropic). Se a IA falhar, o documento é lido pelo OCR deste computador."
+      : "Para usar a IA, digite o código de acesso combinado na Vercel (CODIGO_ACESSO). Sem ele, a leitura é pelo OCR deste computador.";
+}
+
+async function salvarCodigoIa() {
+  const codigo = $("#codigo-ia").value.trim();
+  if (!codigo) { $("#codigo-ia").focus(); return; }
+  try {
+    await banco.gravarConfig({ codigoIa: codigo, usarIa: true });
+    $("#codigo-ia").value = "";
+    prepararIa();
+    aviso("IA ligada", " Código guardado neste computador, criptografado com a senha.");
+  } catch (e) {
+    aviso("Não foi possível guardar o código", " " + mensagemDeErro(e), true);
   }
 }
 
@@ -511,6 +629,12 @@ function ligarEventos() {
   let profundidade = 0;
   const importar = (formato) => { input.accept = FORMATOS[formato].accept; input.click(); };
   $("#importar-pdf").onclick = () => importar("pdf");
+  $("#salvar-ia").onclick = salvarCodigoIa;
+  $("#codigo-ia").onkeydown = (e) => { if (e.key === "Enter") salvarCodigoIa(); };
+  $("#usar-ia").onchange = async () => {
+    try { await banco.gravarConfig({ usarIa: $("#usar-ia").checked }); } catch { /* fica só na tela */ }
+    prepararIa();
+  };
   $("#importar-docx").onclick = () => importar("docx");
   input.onchange = () => { adicionar(input.files); input.value = ""; };
   addEventListener("dragenter", (e) => { if (!temArquivo(e) || $("#sistema").hidden) return; e.preventDefault(); profundidade++; zona.classList.add("ativa"); });

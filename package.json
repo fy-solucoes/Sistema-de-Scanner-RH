@@ -1,0 +1,9 @@
+{
+  "name": "leitor-rh-web",
+  "private": true,
+  "type": "module",
+  "description": "Site estático + função api/ler.js (leitura por IA). Sem build.",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0"
+  }
+}

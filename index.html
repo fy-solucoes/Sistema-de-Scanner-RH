@@ -175,6 +175,13 @@
   .menu small { display: block; color: var(--cinza); font-size: 12.5px; }
   .botoes-importar { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
   .formato { font-size: 11px; font-weight: 700; border: 1px solid var(--cinza-claro); color: var(--cinza); border-radius: 4px; padding: 0 5px; flex: none; }
+  .ia { border: 1px solid var(--cinza-claro); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
+  .ia .ajuda { margin: 6px 0 0; }
+  .ia-liga { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+  .ia-codigo { margin-top: 8px; }
+  .ia-codigo label { font-size: 13px; font-weight: 600; }
+  .ia-codigo .linha { display: flex; gap: 8px; margin-top: 4px; }
+  .ia-codigo input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--cinza-claro); border-radius: 8px; font: inherit; }
   .apagar { border: 0; background: none; color: var(--cinza); padding: 4px 8px; border-radius: 6px; font-size: 13px; }
   .apagar:hover { background: #fdeceb; color: var(--erro); }
 </style>
@@ -223,7 +230,7 @@
     <section class="cartao">
       <h2><span class="num">1</span> Adicionar documentos</h2>
       <p class="ajuda">Arraste os arquivos para cá ou escolha o tipo nos botões: <b>PDF</b> (inclusive escaneado) ou <b>Word (.docx)</b>.
-        Pode mandar vários de uma vez. Os arquivos são lidos aqui no navegador: não são enviados para lugar nenhum.</p>
+        Pode mandar vários de uma vez. Com a IA desligada, tudo é lido aqui no navegador; com a IA ligada, as páginas vão para a IA (veja o passo 2).</p>
       <div id="zona">
         <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
@@ -239,8 +246,17 @@
 
     <section class="cartao">
       <h2><span class="num">2</span> Aguardando leitura <span class="contador zero" id="contador">0</span></h2>
-      <p class="ajuda">Confira a lista e clique em <b>Ler documentos</b>. Escaneados levam alguns segundos por página.
-        Na primeira leitura o navegador baixa o leitor de texto (uns 15 MB), só uma vez.</p>
+      <p class="ajuda">Confira a lista e clique em <b>Ler documentos</b>. Escaneados levam alguns segundos por página.</p>
+      <div class="ia" id="bloco-ia">
+        <label class="ia-liga"><input type="checkbox" id="usar-ia"> <b>Ler com IA</b> (lê fotos ruins e letra de mão)</label>
+        <p class="ajuda" id="ia-ajuda">A imagem de cada página é enviada para a IA (Claude, da Anthropic) e não fica guardada lá pelo sistema.
+          Sem a IA, a leitura é feita só neste computador (OCR), que não lê letra de mão.</p>
+        <div class="ia-codigo" id="ia-codigo" hidden>
+          <label for="codigo-ia">Código de acesso da IA</label>
+          <div class="linha"><input id="codigo-ia" type="password" autocomplete="off" placeholder="o mesmo CODIGO_ACESSO da Vercel">
+            <button class="botao" id="salvar-ia" type="button">Salvar</button></div>
+        </div>
+      </div>
       <ul id="fila"></ul>
       <div class="progresso" id="progresso" hidden><div></div></div>
       <button class="botao laranja largo" id="ler" type="button" disabled>Ler documentos</button>

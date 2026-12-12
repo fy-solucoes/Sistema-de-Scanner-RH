@@ -22,12 +22,13 @@ async function derivarChave(senha, sal, rodadas) {
 let chave = null;   // só na memória, enquanto a página estiver aberta
 let sal = null;
 let lista = [];
+let config = {}; // preferências deste computador (ex.: código da IA), cifradas junto com a lista
 
 const lerCofre = () => JSON.parse(localStorage.getItem(CHAVE_COFRE) || "null");
 
 async function gravar() {
   const iv = aleatorio(12);
-  const cifrado = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, chave, new TextEncoder().encode(JSON.stringify(lista)));
+  const cifrado = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, chave, new TextEncoder().encode(JSON.stringify({ docs: lista, config })));
   try {
     localStorage.setItem(CHAVE_COFRE, JSON.stringify({ versao: 1, rodadas: RODADAS, sal: b64(sal), iv: b64(iv), dados: b64(cifrado) }));
   } catch (e) {
@@ -48,6 +49,7 @@ export const banco = {
     sal = aleatorio(16);
     chave = await derivarChave(senha, sal, RODADAS);
     lista = [];
+    config = {};
     await gravar();
   },
 
@@ -58,7 +60,9 @@ export const banco = {
     const k = await derivarChave(senha, s, cofre.rodadas);
     try {
       const claro = await crypto.subtle.decrypt({ name: "AES-GCM", iv: deB64(cofre.iv) }, k, deB64(cofre.dados));
-      lista = JSON.parse(new TextDecoder().decode(claro));
+      const conteudo = JSON.parse(new TextDecoder().decode(claro));
+      lista = Array.isArray(conteudo) ? conteudo : conteudo.docs || []; // versões antigas guardavam só a lista
+      config = Array.isArray(conteudo) ? {} : conteudo.config || {};
     } catch {
       await new Promise((r) => setTimeout(r, ATRASO_ERRO_MS));
       throw new Error("Senha incorreta.");
@@ -67,10 +71,23 @@ export const banco = {
     sal = s;
   },
 
-  sair() { chave = null; lista = []; },
+  sair() { chave = null; lista = []; config = {}; },
 
   /** Apaga a biblioteca deste navegador (usado em "Esqueci a senha"). */
-  apagarTudo() { localStorage.removeItem(CHAVE_COFRE); chave = null; lista = []; },
+  apagarTudo() { localStorage.removeItem(CHAVE_COFRE); chave = null; lista = []; config = {}; },
+
+  lerConfig() { return { ...config }; },
+
+  async gravarConfig(novo) {
+    const antes = config;
+    config = { ...config, ...novo };
+    try {
+      await gravar();
+    } catch (e) {
+      config = antes;
+      throw e;
+    }
+  },
 
   async listar() { return [...lista].sort((a, b) => b.id - a.id); },
 

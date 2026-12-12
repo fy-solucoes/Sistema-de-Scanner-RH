@@ -95,12 +95,46 @@ function nomeEm(texto, pos) {
 // ------------------------------------------------------------------ extração
 
 /**
+ * Conferências de datas e dias, iguais para a leitura por regras e pela IA. Completa `alertas`/`obs`.
+ * Devolve início (emissão, se não escrito), fim calculado (início + dias − 1), dias e se é 🔴.
+ */
+function conferirDatas({ dias, inicio, fimInformado, emissao, hoje, alertas, obs }) {
+  if (!inicio && dias !== null && emissao) {
+    inicio = emissao;
+    obs.push("Início do afastamento não escrito: considerado a data de emissão");
+  }
+  let fim = "";
+  if (inicio && dias > 0) fim = somarDias(inicio, dias - 1);
+  else if (inicio && dias === 0) fim = inicio;
+  if (fimInformado) {
+    if (!fim) fim = fimInformado;
+    else if (fimInformado !== fim) alertas.push(`Período escrito termina em ${fimInformado}, mas ${dias} dia(s) a partir de ${inicio} terminam em ${fim}`);
+    if (dias === null && inicio) dias = diferencaDias(inicio, fimInformado) + 1;
+  }
+
+  let vermelho = false;
+  const hojeTxt = paraTexto(hoje);
+  if (emissao && diferencaDias(hojeTxt, emissao) > 0) { alertas.push(`Data de emissão no futuro (${emissao})`); vermelho = true; }
+  if (inicio && fimInformado && diferencaDias(inicio, fimInformado) < 0) { alertas.push("Fim do afastamento antes do início"); vermelho = true; }
+  if (emissao && inicio && diferencaDias(inicio, emissao) > 0) alertas.push(`Emitido em ${emissao}, depois do início do afastamento (${inicio}): retroativo`);
+  if (emissao && inicio && diferencaDias(emissao, inicio) > 30) alertas.push("Início do afastamento mais de 30 dias depois da emissão");
+  if (dias !== null && dias > 60) alertas.push(`Afastamento longo (${dias} dias): acima de 15 dias o caso vai para o INSS`);
+  else if (dias !== null && dias > 15) obs.push("Acima de 15 dias: verificar encaminhamento ao INSS");
+  if (dias === null) alertas.push("Quantidade de dias não encontrada");
+  if (!emissao) alertas.push("Data de emissão não encontrada");
+
+  return { inicio, fim, dias, vermelho };
+}
+
+
+/**
  * Lê o atestado. `recebimento` = data em que foi lido/entregue (dd/mm/aaaa); `hoje` só para testes.
  * Devolve todos os campos da aba ATESTADOS que vêm do papel, mais `alertas` e o `status` automático.
  */
 export function extrairAtestado(texto, { recebimento = "", hoje = new Date() } = {}) {
   const norm = normalizar(texto).replace(/\b[\doil]{1,2}\s?[/.\-]\s?[\doil]{1,2}\s?[/.\-]\s?[\doil]{2,4}\b/g,
-    (s) => (/\d/.test(s) ? s.replace(/[o]/g, "0").replace(/[il]/g, "1") : s));
+    (s) => (/\d/.test(s) ? s.replace(/[o]/g, "0").replace(/[il]/g, "1") : s))
+    .replace(/\bo(\d)\b/g, "0$1"); // OCR lê "03" como "o3"
   const alertas = [];
   const obs = [];
 
@@ -117,6 +151,8 @@ export function extrairAtestado(texto, { recebimento = "", hoje = new Date() } =
     if (!candidatos.some((c) => c.pos === m.index)) candidatos.push({ pos: m.index, num: Number(m[1]), ext: null });
   for (const m of norm.matchAll(new RegExp(String.raw`\b(${EXTENSO_RE})\s+dias?\b`, "g")))
     if (!candidatos.some((c) => Math.abs(c.pos - m.index) < 30)) candidatos.push({ pos: m.index, num: null, ext: porExtenso(m[1]) });
+  const ehIdade = (c) => /\b(?:anos?|mes(?:es)?)\s*$/.test(norm.slice(Math.max(0, c.pos - 12), c.pos));
+  for (let i = candidatos.length - 1; i >= 0; i--) if (ehIdade(candidatos[i])) candidatos.splice(i, 1);
   const perto = (c) => /afast|repouso|dispens|licenc|ausent|necessit|por\s*$|durante\s*$|periodo/.test(norm.slice(Math.max(0, c.pos - 60), c.pos));
   candidatos.sort((a, b) => (perto(b) - perto(a)) || a.pos - b.pos);
   if (candidatos.length) {
@@ -150,29 +186,8 @@ export function extrairAtestado(texto, { recebimento = "", hoje = new Date() } =
     const aPartir = new RegExp(String.raw`(?:a\s+partir\s+d[eo]|a\s+contar\s+d[eo]|iniciando\s+em|com\s+inicio\s+em|inicio\s*[:\-]?)\s*(?:dia\s+)?(?:${DATA})`).exec(norm);
     if (aPartir) inicio = dataDoMatch(aPartir, 0);
   }
-  if (!inicio && dias !== null && emissao) {
-    inicio = emissao;
-    obs.push("Início do afastamento não escrito: considerado a data de emissão");
-  }
-  let fim = "";
-  if (inicio && dias > 0) fim = somarDias(inicio, dias - 1);
-  else if (inicio && dias === 0) fim = inicio;
-  if (fimInformado) {
-    if (!fim) fim = fimInformado;
-    else if (fimInformado !== fim) alertas.push(`Período escrito termina em ${fimInformado}, mas ${dias} dia(s) a partir de ${inicio} terminam em ${fim}`);
-    if (dias === null && inicio) dias = diferencaDias(inicio, fimInformado) + 1;
-  }
-
-  let vermelho = false;
-  const hojeTxt = paraTexto(hoje);
-  if (emissao && diferencaDias(hojeTxt, emissao) > 0) { alertas.push(`Data de emissão no futuro (${emissao})`); vermelho = true; }
-  if (inicio && fimInformado && diferencaDias(inicio, fimInformado) < 0) { alertas.push("Fim do afastamento antes do início"); vermelho = true; }
-  if (emissao && inicio && diferencaDias(inicio, emissao) > 0) alertas.push(`Emitido em ${emissao}, depois do início do afastamento (${inicio}): retroativo`);
-  if (emissao && inicio && diferencaDias(emissao, inicio) > 30) alertas.push("Início do afastamento mais de 30 dias depois da emissão");
-  if (dias !== null && dias > 60) alertas.push(`Afastamento longo (${dias} dias): acima de 15 dias o caso vai para o INSS`);
-  else if (dias !== null && dias > 15) obs.push("Acima de 15 dias: verificar encaminhamento ao INSS");
-  if (dias === null) alertas.push("Quantidade de dias não encontrada");
-  if (!emissao) alertas.push("Data de emissão não encontrada");
+  let fim, vermelho;
+  ({ inicio, fim, dias, vermelho } = conferirDatas({ dias, inicio, fimInformado, emissao, hoje, alertas, obs }));
 
   // Paciente
   let paciente = extrairColaborador(texto);
@@ -189,6 +204,10 @@ export function extrairAtestado(texto, { recebimento = "", hoje = new Date() } =
     crm = crmM[2].replace(/\D/g, "");
     const u = (UFS.has(crmM[1]) && crmM[1]) || (UFS.has(crmM[3]) && crmM[3]) || "";
     uf = u.toUpperCase();
+  }
+  if (crm && !uf) {
+    const ufCarimbo = [...norm.matchAll(/\bc\.?r\.?m\.?\s*[-/:.]?\s*([a-z]{2})\b/g)].map((m) => m[1]).find((u) => UFS.has(u));
+    if (ufCarimbo) uf = ufCarimbo.toUpperCase();
   }
   if (!crm) alertas.push("CRM não encontrado ou ilegível");
   else if (!uf) alertas.push("UF do CRM não encontrada");
@@ -210,7 +229,7 @@ export function extrairAtestado(texto, { recebimento = "", hoje = new Date() } =
 
   // Clínica, endereço, telefone, CNPJ, CNES
   const clinicaM = /\b(?:clinica|hospital|upa|unidade\s+(?:de\s+)?(?:saude|basica|pronto)|policlinica|centro\s+(?:medico|clinico|de\s+saude)|consultorio|pronto[\s-]?(?:socorro|atendimento)|ubs|usf|maternidade|instituto|laboratorio|ambulatorio|medical|saude\s+ltda)\b/.exec(norm);
-  const clinica = clinicaM ? curto(linhaEm(texto, clinicaM.index), 80) : "";
+  const clinica = clinicaM ? curto(texto.slice(clinicaM.index).split("\n")[0], 80) : "";
   if (!clinica) alertas.push("Clínica/unidade não encontrada no atestado");
   const endM = /\b(?:rua|r\.|av\.?|avenida|travessa|tv\.|rodovia|estrada|praca|alameda|largo)\s/.exec(norm);
   const endereco = endM ? curto(linhaEm(texto, endM.index), 100) : "";
@@ -263,4 +282,58 @@ export function alertasDoConjunto(registros, minimo = 3) {
       for (const r of lista) extra.set(r.id, [`Mesmo médico (CRM ${chave}) em atestados de ${pacientes.size} colaboradores diferentes`]);
   }
   return extra;
+}
+
+// ------------------------------------------------------------------ leitura pela IA
+
+const dataValida = (s) => (/^\d{2}\/\d{2}\/\d{4}$/.test(s || "") && formatar(...s.split("/")) === s ? s : "");
+const numeroOuNulo = (n) => (Number.isInteger(n) && n >= 0 ? n : null);
+
+/**
+ * Campos do atestado devolvidos pela IA (api/ler.js) -> mesmo formato de extrairAtestado, com as mesmas
+ * conferências. A IA só lê; quem decide alertas e status é este código.
+ */
+export function atestadoDaIA(c, { recebimento = "", hoje = new Date(), legibilidade = "", observacoes = "" } = {}) {
+  const alertas = [];
+  const obs = [];
+  let dias = numeroOuNulo(c.dias);
+  const extenso = numeroOuNulo(c.dias_extenso);
+  if (dias !== null && extenso !== null && dias !== extenso) alertas.push(`Dias por número (${dias}) diferente do extenso (${extenso})`);
+  if (dias === null) dias = extenso;
+  const tipo = c.tipo_atestado || "Afastamento";
+  if (tipo === "Comparecimento (horas)") dias = 0;
+
+  const emissao = dataValida(c.emissao);
+  if (c.emissao && !emissao) alertas.push(`Data de emissão impossível ou ilegível ("${c.emissao}")`);
+  let inicio = dataValida(c.inicio);
+  const fimInformado = dataValida(c.fim_escrito);
+  let fim, vermelho;
+  ({ inicio, fim, dias, vermelho } = conferirDatas({ dias, inicio, fimInformado, emissao, hoje, alertas, obs }));
+
+  if (c.rasura) { alertas.push("Rasura ou emenda nos dias ou nas datas"); vermelho = true; }
+  if (!c.paciente) alertas.push("Nome do paciente não encontrado");
+  const conselho = c.conselho || "CRM";
+  const registro = String(c.registro || "").replace(/\D/g, "");
+  const uf = /^[A-Za-z]{2}$/.test(c.uf || "") && UFS.has(c.uf.toLowerCase()) ? c.uf.toUpperCase() : "";
+  if (!registro) alertas.push(`${conselho} não encontrado ou ilegível`);
+  else if (!uf) alertas.push(`UF do ${conselho} não encontrada`);
+  if (!c.medico) alertas.push("Nome do médico não encontrado");
+  if (!c.clinica) alertas.push("Clínica/unidade não encontrada no atestado");
+  if (c.assinatura === "Sem assinatura") alertas.push("Atestado sem assinatura");
+  if (legibilidade === "ruim") alertas.push("Documento difícil de ler: conferir os dados no papel");
+  if (observacoes) obs.push("Leitura: " + observacoes);
+  if (conselho === "CRO") obs.push("Dentista (CRO): conferir no CFO/CRO-PE, não no CFM");
+
+  const digital = /^Digital/.test(c.assinatura || "");
+  return {
+    status: vermelho ? STATUS.vermelho : STATUS.amarelo, dias, dias_extenso: extenso, inicio, fim, emissao, recebimento, tipo,
+    horas: c.horas || "", paciente: c.paciente || "", medico: c.medico || "", crm: registro, uf, conselho,
+    crm_ativo: registro ? (conselho === "CRO" ? "Conferir no CRO" : "Conferir no CFM") : "Não encontrado",
+    especialidade: c.especialidade_escrita || "",
+    clinica: c.clinica || "", endereco: c.endereco || "", telefone: c.telefone || "",
+    clinica_encontrada: c.clinica ? "Conferir (Google/CNES)" : "Não", cnpj: c.cnpj || "", cnes: c.cnes || "",
+    assinatura: c.assinatura || "Ilegível", assinatura_validada: digital ? "Conferir em validar.iti.gov.br" : "N.A.",
+    cid_consta: c.cid_consta ? "Sim" : "Não", cid_valido: c.cid_consta ? "Conferir coerência" : "N.A.",
+    alertas, observacoes: obs,
+  };
 }

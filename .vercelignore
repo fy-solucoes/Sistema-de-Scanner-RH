@@ -4,3 +4,4 @@ Iniciar.bat
 .env*
 .vercel
 .gitignore
+node_modules
