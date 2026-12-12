@@ -3,6 +3,7 @@ import { banco, MIN_SENHA } from "./banco.js";
 import { analisar, TIPOS } from "./classificador.js";
 import { CDN, VERSAO, VERSOES } from "./config.js";
 import { lerDocx } from "./docx.js";
+import { extrairAtestado, alertasDoConjunto, STATUS, LINK_CFM, LINK_CNES } from "./atestado.js";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -177,10 +178,12 @@ async function ler() {
       const leitura = item.formato === "docx" ? await lerDocx(item.arquivo)
         : await lerPdf(item.arquivo, (d) => { item.detalhe = d; desenharFila(); });
       const r = analisar(leitura.texto);
+      const atestado = r.tipo === "Atestado" ? extrairAtestado(leitura.texto, { recebimento: hojeTexto() }) : null;
       const salvo = await banco.inserir({
         arquivo: item.arquivo.name, tipo: r.tipo, confianca: r.confianca, data_documento: r.data,
-        colaborador: r.colaborador, supervisor_coordenador: r.supervisor_coordenador, motivo: r.motivo,
+        colaborador: r.colaborador || atestado?.paciente || "", supervisor_coordenador: r.supervisor_coordenador, motivo: r.motivo,
         paginas: leitura.paginas, metodo: leitura.metodo,
+        ...(atestado ? { atestado } : {}),
       });
       biblioteca.unshift(salvo);
       novos.add(salvo.id);
@@ -200,6 +203,13 @@ async function ler() {
   lendo = false;
   desenharFila();
   let txt = ` ${ok} documento(s) lido(s) e salvo(s) na biblioteca. Destacados em laranja abaixo.`;
+  const lote = biblioteca.filter((r) => novos.has(r.id) && r.atestado);
+  if (lote.length) {
+    const n = (s) => lote.filter((r) => r.atestado.status === s).length;
+    const total = lote.reduce((t, r) => t + (r.atestado.dias || 0), 0);
+    txt += ` Atestados neste lote: ${lote.length} (🟡 ${n(STATUS.amarelo)} · 🔴 ${n(STATUS.vermelho)}), ${total} dia(s) no total.` +
+      " Para a conferência completa, use Exportar > Aba ATESTADOS.";
+  }
   if (erros.length) txt += ` Não foi possível ler: ${erros.join("; ")}.`;
   aviso(erros.length ? "Leitura concluída com avisos" : "Leitura concluída", txt, erros.length > 0);
   if (ok) $("#resultados").scrollIntoView();
@@ -233,7 +243,7 @@ function desenharTabela() {
       <td>${falta(r.data_documento)}</td>
       <td>${falta(r.colaborador)}</td>
       <td>${falta(r.supervisor_coordenador)}</td>
-      <td>${temMotivo(r.tipo) ? falta(r.motivo) : ""}</td>
+      <td>${temMotivo(r.tipo) ? falta(r.motivo) : r.atestado ? resumoAtestado(r.atestado) : ""}</td>
       <td><span class="conf" title="Confiança ${esc(r.confianca)}">${bolas}</span><span class="conf-txt">${esc(r.confianca)}</span></td>
       <td>${esc(r.arquivo)}</td>
       <td style="color:var(--cinza);white-space:nowrap">${esc(dataHora(r.lido_em))}</td>
@@ -261,6 +271,128 @@ async function carregarBiblioteca() {
 
 // ------------------------------------------------------------- exportar
 
+const hojeTexto = () => new Date().toLocaleDateString("pt-BR");
+function resumoAtestado(a) {
+  const dias = a.tipo.startsWith("Comparecimento") ? `comparecimento ${esc(a.horas)}` : a.dias === null ? "dias ?" : `${a.dias} dia(s)`;
+  const periodo = a.inicio ? ` · ${esc(a.inicio)}${a.fim && a.fim !== a.inicio ? "–" + esc(a.fim) : ""}` : "";
+  return `<span title="${esc(a.alertas.join("\n") || "Sem alertas no papel. Falta conferir CRM e clínica.")}">${a.status.slice(0, 2)} ${dias}${periodo}</span>`;
+}
+
+// ------------------------------------------------------------- aba ATESTADOS
+
+const COLUNAS_ATESTADO = ["Status", "Quem entregou", "Supervisor", "DIAS DE ATESTADO", "Início do afastamento",
+  "Fim do afastamento", "Data de emissão", "Data de recebimento", "Tipo", "Horas (se comparecimento)",
+  "Nome do paciente no atestado", "Médico", "CRM/UF", "CRM ativo?", "Especialidade (CFM)", "Clínica/Unidade", "Endereço",
+  "Telefone", "Clínica encontrada?", "CNES", "Assinatura", "Assinatura digital validada?", "CID consta?",
+  "CID válido e coerente?", "Alertas", "Observações", "Arquivo"];
+const LARGURAS_ATESTADO = [20, 26, 18, 10, 12, 12, 12, 12, 16, 16, 26, 26, 12, 16, 16, 30, 34, 16, 22, 10, 18, 22, 8, 16, 50, 40, 30];
+
+function linhasAtestados() {
+  const lista = visiveis().filter((r) => r.atestado);
+  const doConjunto = alertasDoConjunto(biblioteca.filter((r) => r.atestado));
+  return lista.map((r) => {
+    const a = r.atestado;
+    const alertas = [...a.alertas, ...(doConjunto.get(r.id) || [])];
+    const obs = [...a.observacoes, "Ligar para a clínica e confirmar o atendimento antes de decidir"];
+    if (a.crm) obs.unshift(`CRM: conferir em ${LINK_CFM}`);
+    if (a.clinica) obs.unshift(`Clínica: conferir no Google e em ${LINK_CNES}`);
+    return {
+      status: a.status,
+      celulas: [a.status, r.colaborador || a.paciente || "NÃO CONSTA", r.supervisor_coordenador || "",
+        a.dias ?? "ILEGÍVEL", a.inicio || "NÃO CONSTA", a.fim || "", a.emissao || "NÃO CONSTA", a.recebimento || dataHora(r.lido_em).slice(0, 10),
+        a.tipo, a.horas, a.paciente || "NÃO CONSTA", a.medico || "NÃO CONSTA",
+        a.crm ? `${a.crm}${a.uf ? "/" + a.uf : ""}` : "NÃO CONSTA", a.crm_ativo, a.especialidade || "Conferir no CFM",
+        a.clinica || "NÃO CONSTA", a.endereco || "NÃO CONSTA", a.telefone || "NÃO CONSTA", a.clinica_encontrada,
+        a.cnes || "NÃO CONSTA", a.assinatura, a.assinatura_validada, a.cid_consta, a.cid_valido,
+        alertas.join("; ") || "Nenhum no papel", obs.join("; "), r.arquivo].map(seguro),
+      r, alertas,
+    };
+  });
+}
+
+/** Aba RESUMO: totais, dias por colaborador no mês e pendências de cada 🟡/🔴. */
+function resumoAtestados(linhas) {
+  const n = (s) => linhas.filter((l) => l.status === s).length;
+  const total = linhas.reduce((t, l) => t + (l.r.atestado.dias || 0), 0);
+  const out = [["RESUMO DOS ATESTADOS"], [],
+    ["🟢 Verificado", n(STATUS.verde)], ["🟡 Suspeito", n(STATUS.amarelo)], ["🔴 Indício de falso", n(STATUS.vermelho)],
+    ["Total de DIAS DE ATESTADO", total], [],
+    ["POR COLABORADOR"], ["Status", "Colaborador", "Dias de atestado", "Período (início–fim)", "Principal alerta"]];
+  for (const l of linhas) {
+    const a = l.r.atestado;
+    out.push([a.status, l.celulas[1], a.dias ?? "", a.inicio ? `${a.inicio}–${a.fim || "?"}` : "", l.alertas[0] || "Conferir CRM e clínica"]);
+  }
+  out.push([], ["DIAS POR COLABORADOR NO MÊS (mês do início do afastamento)"], ["Mês", "Colaborador", "Total de dias"]);
+  const porMes = new Map();
+  for (const l of linhas) {
+    const a = l.r.atestado;
+    const mes = (a.inicio || a.emissao || "").slice(3) || "sem data";
+    const chave = mes + "|" + l.celulas[1];
+    porMes.set(chave, (porMes.get(chave) || 0) + (a.dias || 0));
+  }
+  for (const [chave, d] of [...porMes].sort()) out.push([...chave.split("|"), d]);
+  out.push([], ["PENDÊNCIAS (🟡 e 🔴)"], ["Status", "Colaborador", "Motivo", "O que falta conferir"]);
+  for (const l of linhas.filter((x) => x.status !== STATUS.verde)) {
+    const a = l.r.atestado;
+    const falta = [a.crm ? "CRM ativo no CFM" : "CRM (não encontrado no papel)", a.clinica ? "clínica no Google/CNES" : "clínica (não consta)",
+      ...(a.assinatura.startsWith("Digital") ? ["assinatura digital no ITI"] : []), "ligar para a clínica"];
+    out.push([a.status, l.celulas[1], l.alertas.join("; ") || "Sem alerta no papel", falta.join(", ")]);
+  }
+  return out.map((linha) => linha.map(seguro));
+}
+
+let xlsxEstilo;
+function carregarXlsxEstilo() {
+  xlsxEstilo ??= new Promise((ok, falha) => {
+    const s = Object.assign(document.createElement("script"), { src: CDN.xlsxEstilo, crossOrigin: "anonymous" });
+    s.onload = () => ok(window.XLSX);
+    s.onerror = () => { xlsxEstilo = null; falha(new Error("Não foi possível carregar o gerador de Excel. Verifique a internet.")); };
+    document.head.append(s);
+  });
+  return xlsxEstilo;
+}
+
+const COR_STATUS = { [STATUS.verde]: "D9F2D9", [STATUS.amarelo]: "FFF4C2", [STATUS.vermelho]: "F8D0D0" };
+async function exportarAtestados(formato) {
+  const linhas = linhasAtestados();
+  if (!linhas.length) { aviso("Nenhum atestado", " Não há atestados na lista da tela (veja o filtro e a busca).", true); return; }
+  if (formato === "atestados-sheets") {
+    const tsv = [COLUNAS_ATESTADO, ...linhas.map((l) => l.celulas)].map((l) => l.map((v) => String(v).replace(/[\t\r\n]+/g, " ")).join("\t")).join("\n");
+    await navigator.clipboard.writeText(tsv);
+    aviso("Atestados copiados", ` ${linhas.length} linha(s). Na aba ATESTADOS da planilha, clique em A1 e aperte Ctrl+V. ` +
+      "As cores por status não vão junto no Google Sheets: use o Excel para isso.");
+    return;
+  }
+  const XLSX = await carregarXlsxEstilo();
+  const planilha = XLSX.utils.aoa_to_sheet([COLUNAS_ATESTADO, ...linhas.map((l) => l.celulas)]);
+  planilha["!cols"] = LARGURAS_ATESTADO.map((wch) => ({ wch }));
+  planilha["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: linhas.length, c: COLUNAS_ATESTADO.length - 1 } }) };
+  planilha["!freeze"] = { xSplit: 0, ySplit: 1 };
+  const borda = { style: "thin", color: { rgb: "D0D0D0" } };
+  for (let c = 0; c < COLUNAS_ATESTADO.length; c++) {
+    const ref = XLSX.utils.encode_cell({ r: 0, c });
+    planilha[ref].s = { font: { bold: true, color: { rgb: "FFFFFF" } }, fill: { fgColor: { rgb: "1F1F1F" } }, alignment: { wrapText: true, vertical: "center" } };
+    linhas.forEach((l, i) => {
+      const cel = planilha[XLSX.utils.encode_cell({ r: i + 1, c })] ??= { t: "s", v: "" };
+      cel.s = { fill: { fgColor: { rgb: COR_STATUS[l.status] } }, alignment: { vertical: "top", wrapText: c >= 24 },
+        border: { top: borda, bottom: borda, left: borda, right: borda }, ...(c === 3 ? { font: { bold: true } } : {}) };
+    });
+  }
+  const resumo = XLSX.utils.aoa_to_sheet(resumoAtestados(linhas));
+  resumo["!cols"] = [{ wch: 20 }, { wch: 30 }, { wch: 40 }, { wch: 60 }, { wch: 40 }];
+  for (const ref of Object.keys(resumo)) {
+    if (ref[0] === "!") continue;
+    const v = String(resumo[ref].v);
+    if (/^[A-ZÇÃÉ ()/\-]{8,}$/.test(v) || v === "Status" || v === "Mês") resumo[ref].s = { font: { bold: true } };
+    if (COR_STATUS[v]) resumo[ref].s = { fill: { fgColor: { rgb: COR_STATUS[v] } } };
+  }
+  const livro = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(livro, planilha, "ATESTADOS");
+  XLSX.utils.book_append_sheet(livro, resumo, "RESUMO");
+  XLSX.writeFile(livro, `atestados-${new Date().toISOString().slice(0, 10)}.xlsx`);
+  aviso("Atestados exportados", ` ${linhas.length} atestado(s) na aba ATESTADOS, com a aba RESUMO.`);
+}
+
 const CABECALHO = ["Tipo", "Data do documento", "Colaborador", "Supervisor/Coordenador", "Motivo", "Confiança", "Arquivo", "Lido em"];
 // Texto começando com = + - @ vira fórmula no Excel/Sheets: um apóstrofo na frente impede.
 const seguro = (v) => (typeof v === "string" && /^[=+\-@]/.test(v) ? "'" + v : v ?? "");
@@ -278,6 +410,7 @@ function baixar(conteudo, tipo, nome) {
 }
 
 async function exportar(formato) {
+  if (formato.startsWith("atestados")) return exportarAtestados(formato);
   const dados = linhasExport();
   if (formato === "csv") {
     // ";" e BOM: o Excel em português abre com as colunas e os acentos certos.

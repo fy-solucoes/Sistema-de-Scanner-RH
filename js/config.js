@@ -1,7 +1,8 @@
 // Configuração do sistema web. Não há servidor nem banco online: tudo roda no navegador.
 
-export const VERSAO = "1.9";
+export const VERSAO = "2.0";
 export const VERSOES = [
+  ["2.0", "12/12/2026", "Conferência de atestados: lê dias, datas, médico, CRM, clínica, CID (só se consta) e assinatura de qualquer modelo; aponta alertas e exporta a aba ATESTADOS colorida por status, com resumo."],
   ["1.9", "11/12/2026", "Aceita documentos Word (.docx) além de PDF, com um botão para cada tipo. O Word também é lido no navegador."],
   ["1.8", "11/12/2026", "Lê os modelos da FY: carta de advertência/suspensão (\"Ao Sr(a). NOME\", título depois do cabeçalho) " +
     "e avaliação do consultor (\"Nome (supervisão)\", \"Nome (Consultor)\", linha PARTICIPANTES). " +
@@ -22,4 +23,6 @@ export const CDN = {
   pdfjsWorker: "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs",
   tesseract: "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.esm.min.js",
   xlsx: "https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs",
+  // Versão do SheetJS que grava cores e negrito: usada só na aba ATESTADOS.
+  xlsxEstilo: "https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js",
 };

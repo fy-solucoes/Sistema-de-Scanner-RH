@@ -1,4 +1,4 @@
-# Leitor de Documentos RH (web) — versão 1.9
+# Leitor de Documentos RH (web) — versão 2.0
 
 Sistema que roda inteiro no navegador. Você arrasta os documentos (**PDF**, inclusive escaneado, ou **Word .docx**), ele identifica o **tipo** (feedback/avaliação, suspensão, advertência ou atestado), a **data**, o **colaborador** e o **supervisor/coordenador**, e guarda tudo numa biblioteca protegida por senha.
 Em advertências e suspensões também identifica o **motivo**.
@@ -31,6 +31,22 @@ O sistema procura palavras-chave **só dentro da seção MOTIVO** da carta:
 | Atraso | atraso, atrasado, horário de entrada |
 
 Se nenhuma aparecer, o motivo fica "não encontrado". Novas categorias são acrescentadas em `js/classificador.js` (lista `MOTIVOS`).
+
+## Conferência de atestados
+
+Todo documento reconhecido como **Atestado** tem os dados lidos de qualquer modelo: dias (número e extenso),
+início e fim do afastamento, emissão, tipo (afastamento, comparecimento em horas, acompanhante), paciente,
+médico, CRM/UF, clínica, endereço, telefone, CNPJ/CNES, assinatura (física ou digital/QR) e se o CID **consta**.
+O código CID e o diagnóstico nunca são guardados nem exportados.
+
+Em **Exportar > Aba ATESTADOS (Excel)** sai a planilha com as 27 colunas, cada linha pintada pela cor do status,
+os dias em negrito como número e uma aba **RESUMO** (totais, dias por colaborador no mês e pendências).
+
+O sistema confere o que está no papel: datas impossíveis ou no futuro, atestado retroativo, número de dias diferente
+do extenso, período que não bate com os dias, falta de CRM ou clínica, mesmo médico em atestados de 3 ou mais
+colaboradores. Por isso o status automático é no máximo 🟡: **o CRM no CFM, a clínica no Google/CNES e a assinatura
+digital no ITI precisam ser conferidos pelo RH** (os links vão na coluna Observações). O 🔴 é só um indício: a decisão
+é do RH, depois de ligar para a clínica.
 
 ## Senha
 
@@ -72,6 +88,7 @@ Depois abra http://localhost:5050. O sistema precisa de `https://` ou `localhost
 | `index.html` | A página |
 | `js/app.js` | Tela, leitura dos PDFs e OCR, exportação |
 | `js/docx.js` | Leitura dos documentos Word (.docx) |
+| `js/atestado.js` | Leitura e conferência dos atestados |
 | `js/classificador.js` | Regras que acham o tipo, a data e os nomes |
 | `js/banco.js` | Biblioteca criptografada no navegador |
 | `js/config.js` | Versão e histórico de versões |
